@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hk-management-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hk_user
+      POSTGRES_PASSWORD: hk_password
+      POSTGRES_DB: hk_management
+    ports:
+      - '5432:5432'
+    volumes:
+      - hk_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U hk_user -d hk_management']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  hk_postgres_data:
