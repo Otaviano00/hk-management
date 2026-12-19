@@ -1,0 +1,108 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+env:
+  NG_CLI_ANALYTICS: 'false'
+
+jobs:
+  deploy-backend:
+    name: Deploy Backend (Heroku Container)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Validate required Heroku configuration
+        run: |
+          if [ -z "${{ secrets.HEROKU_API_KEY }}" ] || [ -z "${{ vars.HEROKU_APP_NAME }}" ]; then
+            echo "Configure HEROKU_API_KEY (Secret) and HEROKU_APP_NAME (Variable) in GitHub repository settings."
+            exit 1
+          fi
+      - name: Login to Heroku Container Registry
+        env:
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+        run: echo "$HEROKU_API_KEY" | docker login --username=_ --password-stdin registry.heroku.com
+      - name: Build, Push & Release Heroku Container
+        env:
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          HEROKU_APP_NAME: ${{ vars.HEROKU_APP_NAME }}
+        run: |
+          docker build -t "registry.heroku.com/$HEROKU_APP_NAME/web" ./backend
+          docker push "registry.heroku.com/$HEROKU_APP_NAME/web"
+          heroku container:release web -a "$HEROKU_APP_NAME"
+          heroku run ./node_modules/.bin/prisma migrate deploy -a "$HEROKU_APP_NAME"
+      - name: Smoke Test Backend API (with automatic rollback on failure)
+        env:
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          HEROKU_APP_NAME: ${{ vars.HEROKU_APP_NAME }}
+          HEROKU_ORIGIN: ${{ vars.HEROKU_ORIGIN }}
+        run: |
+          TARGET_URL="${HEROKU_ORIGIN:-https://${HEROKU_APP_NAME}.herokuapp.com}/api/v1/health"
+          OK=0
+          for i in 1 2 3 4 5; do
+            if curl -sf "$TARGET_URL" | grep -q '"status":"ok"'; then
+              OK=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$OK" -ne 1 ]; then
+            echo "Smoke test failed on $TARGET_URL! Triggering Heroku rollback..."
+            heroku rollback -a "$HEROKU_APP_NAME"
+            exit 1
+          fi
+
+  deploy-frontend:
+    name: Deploy Frontend (GitHub Pages)
+    needs: [deploy-backend]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install & Build Angular (production)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Prepare GitHub Pages artifacts (SPA 404 fallback + CNAME)
+        run: |
+          OUT_DIR="frontend/dist/hk-management-frontend/browser"
+          cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+          touch "$OUT_DIR/.nojekyll"
+          echo "hk.otav.com.br" > "$OUT_DIR/CNAME"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist/hk-management-frontend/browser
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Final Production Smoke Test (hk.otav.com.br)
+        run: |
+          curl -sfI https://hk.otav.com.br | head -n 1
+          curl -sf https://hk.otav.com.br/api/v1/health | grep -q '"status":"ok"'
