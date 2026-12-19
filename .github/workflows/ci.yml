@@ -291,6 +291,8 @@ jobs:
     name: Quality Gate
     needs: [static-backend, static-frontend, security-static, unit-backend, unit-frontend, integration-backend, docker-and-dynamic]
     runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -316,13 +318,9 @@ jobs:
             if (front.lines.pct < 80) { console.error('Frontend line coverage below 80%'); process.exit(1); }
           "
       - name: SonarCloud Scan (when SONAR_TOKEN is configured)
-        if: ${{ secrets.SONAR_TOKEN != '' }}
+        if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@v5
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       - name: SonarCloud Quality Gate Check
-        if: ${{ secrets.SONAR_TOKEN != '' }}
+        if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-quality-gate-action@v1.1.0
         timeout-minutes: 5
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
