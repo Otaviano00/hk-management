@@ -220,7 +220,7 @@ jobs:
       - name: Build backend Docker image
         run: docker build -t hk-management-api:ci ./backend
       - name: Trivy container image vulnerability scan
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: hk-management-api:ci
           format: table
@@ -264,7 +264,7 @@ jobs:
           E2E_BASE_URL="http://127.0.0.1:4200" npm run test:e2e
           kill $SPA_PID || true
       - name: OWASP ZAP Baseline DAST scan against running API
-        uses: zaproxy/action-baseline@v0.14.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           target: http://172.17.0.1:3000/api/v1/health
           cmd_options: '-a -J zap-report.json'
