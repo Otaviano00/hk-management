@@ -231,7 +231,7 @@ jobs:
         run: |
           docker run --rm --network host \
             -e DATABASE_URL="postgresql://hk_user:hk_password@127.0.0.1:5432/hk_management?schema=public" \
-            hk-management-api:ci npx prisma migrate deploy
+            hk-management-api:ci ./node_modules/.bin/prisma migrate deploy
           docker run -d --name hk-api-ci --network host \
             -e NODE_ENV=test \
             -e PORT=3000 \

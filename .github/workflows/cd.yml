@@ -48,7 +48,7 @@ jobs:
           docker build -t "registry.heroku.com/$HEROKU_APP_NAME/web" ./backend
           docker push "registry.heroku.com/$HEROKU_APP_NAME/web"
           heroku container:release web -a "$HEROKU_APP_NAME"
-          heroku run npx prisma migrate deploy -a "$HEROKU_APP_NAME"
+          heroku run ./node_modules/.bin/prisma migrate deploy -a "$HEROKU_APP_NAME"
       - name: Smoke Test Backend API (with automatic rollback on failure)
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
