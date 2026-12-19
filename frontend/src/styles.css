@@ -1,0 +1,23 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-navy-950: #0f1a2e;
+  --color-navy-900: #162440;
+  --color-navy-800: #1e3257;
+  --color-navy-700: #294373;
+  --color-gold-600: #9f7432;
+  --color-gold-500: #b88a44;
+  --color-gold-400: #cda463;
+  --color-gold-100: #f7efe0;
+  --color-gold-50: #fcf8f0;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+}
