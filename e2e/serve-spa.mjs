@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '../frontend/dist/hk-management-frontend/browser');
+const indexHtmlPath = path.join(distDir, 'index.html');
 const port = Number(process.env.SPA_PORT || 4200);
 const apiTarget = new URL(process.env.API_ORIGIN || 'http://127.0.0.1:3000');
 
@@ -18,6 +19,22 @@ const mimeTypes = {
   '.png': 'image/png',
   '.woff2': 'font/woff2',
 };
+
+// Pre-index allowed static files in distDir so request paths are never passed to fs APIs directly
+const allowedFiles = new Map();
+function indexDistFiles(dir, prefix = '') {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    const urlPath = `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      indexDistFiles(fullPath, urlPath);
+    } else if (entry.isFile()) {
+      allowedFiles.set(urlPath, fullPath);
+    }
+  }
+}
+indexDistFiles(distDir);
 
 const server = http.createServer((req, res) => {
   const reqUrl = req.url || '/';
@@ -50,12 +67,7 @@ const server = http.createServer((req, res) => {
   }
 
   const cleanPath = reqUrl.split('?')[0];
-  let filePath = path.join(distDir, cleanPath === '/' ? 'index.html' : cleanPath);
-
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(distDir, 'index.html');
-  }
-
+  const filePath = allowedFiles.get(cleanPath) ?? indexHtmlPath;
   const ext = path.extname(filePath);
   res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
   fs.createReadStream(filePath).pipe(res);
