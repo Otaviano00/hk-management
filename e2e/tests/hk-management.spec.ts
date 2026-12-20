@@ -1,7 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect, Locator, test } from '@playwright/test';
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@hkmanagement.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@123';
+
+async function selectOptionContaining(select: Locator, text: string): Promise<void> {
+  const option = select.locator('option', { hasText: text }).first();
+  await option.waitFor({ state: 'attached', timeout: 15_000 });
+  const value = await option.getAttribute('value');
+  expect(value).toBeTruthy();
+  await select.selectOption(value!);
+}
 
 test.describe('HK Management E2E Flows', () => {
   test('redirects unauthenticated users to /login, runs full ADMIN & OPERATOR RBAC + quote flow', async ({
@@ -64,11 +72,7 @@ test.describe('HK Management E2E Flows', () => {
     await expect(page).toHaveURL(/\/produtos$/);
     await page.getByRole('button', { name: '+ Novo Produto' }).click();
     await page.getByPlaceholder('Ex.: Terço Tradicional com Pérolas').fill(tercoName);
-    const materialSelect = page.locator('select').first();
-    const perolaOption = await materialSelect
-      .locator('option', { hasText: perolaName })
-      .getAttribute('value');
-    await materialSelect.selectOption(perolaOption!);
+    await selectOptionContaining(page.locator('select').first(), perolaName);
     await page.getByRole('button', { name: 'Salvar Produto' }).click();
     await expect(page.getByText(tercoName)).toBeVisible();
 
@@ -81,30 +85,17 @@ test.describe('HK Management E2E Flows', () => {
     await page.getByRole('button', { name: 'Salvar Cliente' }).click();
     await expect(page.getByText(customerName)).toBeVisible();
 
-    // 7. Create Quote (1 Terço + 2 Pérolas), approve and open PDF/WhatsApp page
+    // 7. Create Quote (1 Terço + 1 Pérola extra), approve and open PDF/WhatsApp page
     await page.getByRole('link', { name: 'Orçamentos' }).first().click();
     await expect(page).toHaveURL(/\/orcamentos$/);
     await page.getByRole('button', { name: '+ Novo Orçamento' }).click();
     await page.getByPlaceholder('Ex.: Terço personalizado - João (7 pérolas)').fill(quoteName);
 
-    const customerSelect = page.locator('select').nth(1);
-    const custVal = await customerSelect
-      .locator('option', { hasText: customerName })
-      .getAttribute('value');
-    await customerSelect.selectOption(custVal!);
-
-    const prodSelect = page.locator('select').nth(2);
-    const prodVal = await prodSelect
-      .locator('option', { hasText: tercoName })
-      .getAttribute('value');
-    await prodSelect.selectOption(prodVal!);
+    await selectOptionContaining(page.locator('select').nth(1), customerName);
+    await selectOptionContaining(page.locator('select').nth(2), tercoName);
 
     await page.getByRole('button', { name: '+ Adicionar Material' }).click();
-    const extraMatSelect = page.locator('select').nth(3);
-    const extraMatVal = await extraMatSelect
-      .locator('option', { hasText: perolaName })
-      .getAttribute('value');
-    await extraMatSelect.selectOption(extraMatVal!);
+    await selectOptionContaining(page.locator('select').nth(3), perolaName);
 
     await page.getByRole('button', { name: 'Salvar Orçamento' }).click();
     await expect(page.getByText(quoteName)).toBeVisible();
