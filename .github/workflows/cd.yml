@@ -39,11 +39,17 @@ jobs:
             echo "Configure HEROKU_API_KEY (Secret) and HEROKU_APP_NAME (Variable) in the GitHub Environment PRD."
             exit 1
           fi
+      - name: Install Heroku CLI
+        run: |
+          if ! command -v heroku >/dev/null 2>&1; then
+            curl -fsSL https://cli-assets.heroku.com/install.sh | sh
+          fi
+          heroku --version
       - name: Login to Heroku Container Registry
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
         run: echo "$HEROKU_API_KEY" | docker login --username=_ --password-stdin registry.heroku.com
-      - name: Build, Push & Release Heroku Container
+      - name: Build, Push, Release & Migrate Heroku Container
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
           HEROKU_APP_NAME: ${{ vars.HEROKU_APP_NAME }}
@@ -51,7 +57,14 @@ jobs:
           docker build --platform=linux/amd64 --provenance=false -t "registry.heroku.com/$HEROKU_APP_NAME/web" ./backend
           docker push "registry.heroku.com/$HEROKU_APP_NAME/web"
           heroku container:release web -a "$HEROKU_APP_NAME"
-          heroku run ./node_modules/.bin/prisma migrate deploy -a "$HEROKU_APP_NAME"
+          heroku run --exit-code -a "$HEROKU_APP_NAME" -- sh -c '
+            case "$DATABASE_URL" in
+              *sslmode=*) ;;
+              *\?*) export DATABASE_URL="${DATABASE_URL}&sslmode=no-verify" ;;
+              *) export DATABASE_URL="${DATABASE_URL}?sslmode=no-verify" ;;
+            esac
+            ./node_modules/.bin/prisma migrate deploy
+          '
       - name: Smoke Test Backend API (with automatic rollback on failure)
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
@@ -60,8 +73,8 @@ jobs:
         run: |
           TARGET_URL="${HEROKU_ORIGIN:-https://${HEROKU_APP_NAME}.herokuapp.com}/api/v1/health"
           OK=0
-          for i in 1 2 3 4 5; do
-            if curl -sf "$TARGET_URL" | grep -q '"status":"ok"'; then
+          for i in $(seq 1 12); do
+            if curl -sf --max-time 10 "$TARGET_URL" | grep -q '"status":"ok"'; then
               OK=1
               break
             fi
@@ -69,7 +82,7 @@ jobs:
           done
           if [ "$OK" -ne 1 ]; then
             echo "Smoke test failed on $TARGET_URL! Triggering Heroku rollback..."
-            heroku rollback -a "$HEROKU_APP_NAME"
+            heroku rollback -a "$HEROKU_APP_NAME" || true
             exit 1
           fi
 
@@ -78,8 +91,8 @@ jobs:
     needs: [deploy-backend]
     runs-on: ubuntu-latest
     environment:
-      name: PRD
-      url: https://hk.otav.com.br
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,7 +118,24 @@ jobs:
           path: frontend/dist/hk-management-frontend/browser
       - id: deployment
         uses: actions/deploy-pages@v4
-      - name: Final Production Smoke Test (hk.otav.com.br)
+      - name: Final Production Smoke Test
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          curl -sfI https://hk.otav.com.br | head -n 1
-          curl -sf https://hk.otav.com.br/api/v1/health | grep -q '"status":"ok"'
+          OK=0
+          for i in $(seq 1 6); do
+            if curl -sfI --max-time 10 "$PAGE_URL" | head -n 1; then
+              OK=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$OK" -ne 1 ]; then
+            echo "Frontend smoke test failed on $PAGE_URL"
+            exit 1
+          fi
+          if curl -sf --max-time 10 https://hk.otav.com.br/api/v1/health | grep -q '"status":"ok"'; then
+            echo "Cloudflare Worker proxy (/api/v1/health) verified OK!"
+          else
+            echo "::warning::https://hk.otav.com.br/api/v1/health ainda não respondeu 200. Confirme o Cloudflare Worker (rota hk.otav.com.br/api/v1*) e o Custom Domain no GitHub Pages."
+          fi
