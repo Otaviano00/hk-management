@@ -48,7 +48,7 @@ jobs:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
           HEROKU_APP_NAME: ${{ vars.HEROKU_APP_NAME }}
         run: |
-          docker build -t "registry.heroku.com/$HEROKU_APP_NAME/web" ./backend
+          docker build --platform=linux/amd64 --provenance=false -t "registry.heroku.com/$HEROKU_APP_NAME/web" ./backend
           docker push "registry.heroku.com/$HEROKU_APP_NAME/web"
           heroku container:release web -a "$HEROKU_APP_NAME"
           heroku run ./node_modules/.bin/prisma migrate deploy -a "$HEROKU_APP_NAME"
