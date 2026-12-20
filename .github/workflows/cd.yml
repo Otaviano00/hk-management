@@ -26,6 +26,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
+    environment:
+      name: PRD
+      url: ${{ vars.HEROKU_ORIGIN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +36,7 @@ jobs:
       - name: Validate required Heroku configuration
         run: |
           if [ -z "${{ secrets.HEROKU_API_KEY }}" ] || [ -z "${{ vars.HEROKU_APP_NAME }}" ]; then
-            echo "Configure HEROKU_API_KEY (Secret) and HEROKU_APP_NAME (Variable) in GitHub repository settings."
+            echo "Configure HEROKU_API_KEY (Secret) and HEROKU_APP_NAME (Variable) in the GitHub Environment PRD."
             exit 1
           fi
       - name: Login to Heroku Container Registry
@@ -75,8 +78,8 @@ jobs:
     needs: [deploy-backend]
     runs-on: ubuntu-latest
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: PRD
+      url: https://hk.otav.com.br
     steps:
       - uses: actions/checkout@v4
         with:
