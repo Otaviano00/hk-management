@@ -7,8 +7,10 @@
     "build": "ng build --configuration production --base-href /",
     "watch": "ng build --watch --configuration development",
     "test": "ng test --watch=false",
+    "test:watch": "ng test",
     "test:cov": "ng test --watch=false --coverage",
     "lint": "eslint \"src/**/*.ts\" \"src/**/*.html\" --max-warnings=0",
+    "lint:fix": "eslint \"src/**/*.ts\" \"src/**/*.html\" --fix",
     "format": "prettier --write \"src/**/*.{ts,html,css}\"",
     "format:check": "prettier --check \"src/**/*.{ts,html,css}\""
   },
