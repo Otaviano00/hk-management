@@ -1,4 +1,4 @@
-import { expect, Locator, test } from '@playwright/test';
+import { expect, Locator, Page, test } from '@playwright/test';
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@hkmanagement.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@123';
@@ -9,6 +9,20 @@ async function selectOptionContaining(select: Locator, text: string): Promise<vo
   const value = await option.getAttribute('value');
   expect(value).toBeTruthy();
   await select.selectOption(value!);
+}
+
+async function login(page: Page, email: string, password: string): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Acesso Interno' })).toBeVisible();
+  const emailInput = page.locator('#email');
+  const passwordInput = page.locator('#password');
+  const submitButton = page.getByRole('button', { name: 'Entrar no sistema' });
+
+  await emailInput.fill(email);
+  await passwordInput.fill(password);
+  await expect(emailInput).toHaveValue(email);
+  await expect(passwordInput).toHaveValue(password);
+  await expect(submitButton).toBeEnabled();
+  await submitButton.click();
 }
 
 test.describe('HK Management E2E Flows', () => {
@@ -28,9 +42,7 @@ test.describe('HK Management E2E Flows', () => {
     await expect(page.getByRole('heading', { name: 'Acesso Interno' })).toBeVisible();
 
     // 2. Login as ADMIN
-    await page.fill('#email', ADMIN_EMAIL);
-    await page.fill('#password', ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'Entrar no sistema' }).click();
+    await login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await expect(page).toHaveURL(/\/orcamentos$/);
 
     // Verify all 5 tabs are visible to ADMIN
@@ -115,9 +127,7 @@ test.describe('HK Management E2E Flows', () => {
     await page.getByRole('button', { name: 'Sair do sistema' }).click();
     await expect(page).toHaveURL(/\/login$/);
 
-    await page.fill('#email', operatorEmail);
-    await page.fill('#password', 'Operator@123');
-    await page.getByRole('button', { name: 'Entrar no sistema' }).click();
+    await login(page, operatorEmail, 'Operator@123');
     await expect(page).toHaveURL(/\/orcamentos$/);
 
     // Usuários tab must not be visible and direct navigation must redirect
