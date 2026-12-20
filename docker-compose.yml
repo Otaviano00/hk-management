@@ -1,0 +1,101 @@
+# Ambiente de desenvolvimento completo (db + api + web). Use via Makefile: `make up`.
+# Variáveis opcionais (com padrão) podem ser sobrescritas via .env ou linha de comando.
+name: hk-management
+
+x-dev-build-args: &dev-build-args
+  UID: ${HOST_UID:-1000}
+  GID: ${HOST_GID:-1000}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-hk_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-hk_password}
+      POSTGRES_DB: ${DB_NAME:-hk_management}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - hk_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - app
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+      args: *dev-build-args
+    init: true
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      PRISMA_HIDE_UPDATE_MESSAGE: "true"
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4200}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-in-production-64-chars-secret-key-hk-management}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      # Sobrescreve qualquer DATABASE_URL do .env (que aponta para localhost).
+      DATABASE_URL: postgresql://${DB_USER:-hk_user}:${DB_PASSWORD:-hk_password}@db:5432/${DB_NAME:-hk_management}?schema=public
+    ports:
+      - "${API_PORT:-3000}:3000"
+    volumes:
+      - ./backend:/app
+      # node_modules do container (Linux) não é sobrescrito pelo do host.
+      - /app/node_modules
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/api/v1/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    networks:
+      - app
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+      args: *dev-build-args
+    init: true
+    ports:
+      - "${WEB_PORT:-4200}:4200"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:4200').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    networks:
+      - app
+
+volumes:
+  hk_postgres_data:
+
+networks:
+  app:

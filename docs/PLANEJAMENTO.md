@@ -1366,7 +1366,9 @@ O job `quality-gate` consolida os resultados de cobertura (`backend/coverage/lco
 
 ### 9.5 Detalhamento das Etapas do CD (`.github/workflows/cd.yml`)
 
-O pipeline de **CD** roda **exclusivamente** quando um Pull Request aprovado (vindo da `develop`) é mergeado na branch `main` (ou via `workflow_dispatch` manual na `main`), **nunca** na `develop`, e somente após o **CI + Quality Gate** terem sido concluídos com sucesso para o commit (`workflow_run` vinculado ao `ci.yml` com `conclusion == 'success'` na branch `main`):
+O pipeline de **CD** roda **exclusivamente** quando um Pull Request aprovado (vindo da `develop`) é mergeado na branch `main` (ou via `workflow_dispatch` manual na `main`), **nunca** na `develop`, e somente após o **CI + Quality Gate** terem sido concluídos com sucesso para o commit (`workflow_run` vinculado ao `ci.yml` com `conclusion == 'success'` na branch `main`).
+
+Os dois jobs de produção (`deploy-backend` e `deploy-frontend`) usam o **GitHub Environment `PRD`**. Isso separa as credenciais e variáveis de produção do repositório e permite criar posteriormente um ambiente `TQS` sem reutilizar ou sobrescrever os valores de `PRD`. O ambiente `PRD` deve aceitar deployments somente de branches protegidas, mantendo a `main` como única origem efetiva do CD:
 
 1. **Etapa 1 — Deploy do Backend (Heroku Container Registry):**
    - Autentica no registry da Heroku com `HEROKU_API_KEY`.
@@ -1383,11 +1385,18 @@ O pipeline de **CD** roda **exclusivamente** quando um Pull Request aprovado (vi
 4. **Etapa 4 — Smoke Test Final em Produção:**
    - Verifica `GET https://hk.otav.com.br` (HTTP `200 OK`), `GET https://hk.otav.com.br/login` (SPA fallback funcional) e `GET https://hk.otav.com.br/api/v1/health` (integração final via Cloudflare Worker).
 
-#### Secrets necessários no GitHub (`Settings -> Secrets and variables -> Actions`)
+#### Environment, secrets e variables necessários no GitHub
 
-| Secret / Variable | Tipo | Uso |
+1. Acesse **Repository -> Settings -> Environments -> New environment** e crie `PRD`.
+2. Em **Deployment branches and tags**, selecione **Protected branches only** (a branch `main` deve estar protegida).
+3. Dentro do environment `PRD`, abra **Environment secrets / Environment variables** e configure:
+
+| Secret / Variable | Tipo no `PRD` | Uso |
 |---|---|---|
-| `HEROKU_API_KEY` | Secret | Autenticação do GitHub Actions no Heroku Container Registry e CLI |
-| `HEROKU_APP_NAME` | Variable | Nome do app na Heroku (ex.: `hk-management-api`) |
-| `HEROKU_ORIGIN` | Variable | URL direta do app Heroku para smoke test antes da Cloudflare |
-| `SONAR_TOKEN` | Secret | Envio de análise e consulta ao Quality Gate no SonarCloud |
+| `HEROKU_API_KEY` | Environment secret | Autenticação do GitHub Actions no Heroku Container Registry e CLI |
+| `HEROKU_APP_NAME` | Environment variable | Nome do app de produção na Heroku (ex.: `hk-management-api`) |
+| `HEROKU_ORIGIN` | Environment variable | URL direta do app Heroku para smoke test (ex.: `https://hk-management-api.herokuapp.com`) |
+
+O `SONAR_TOKEN` continua sendo um **secret do repositório**, pois é consumido pelo CI e não representa credencial de deploy. Secrets de ambiente têm precedência sobre secrets de repositório com o mesmo nome, portanto mova `HEROKU_API_KEY` do nível do repositório para `PRD` para evitar dependência acidental entre ambientes.
+
+Quando o `TQS` for criado, repita a configuração em **Settings -> Environments -> TQS** usando app, banco e credenciais próprios. O workflow poderá selecionar `PRD` ou `TQS` por evento/entrada, sem colocar credenciais no arquivo YAML.
